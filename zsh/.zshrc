@@ -323,3 +323,6 @@ cmux() {
     command cmux "$@"
   fi
 }
+
+# moai 새 설치본(~/.moai/path)이 있는 컴퓨터에서만 PATH 앞에 추가
+if [ -d "/Users/kwon/.moai/path" ]; then export PATH="/Users/kwon/.moai/path:$PATH"; fi
