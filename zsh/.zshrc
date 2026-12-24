@@ -125,7 +125,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 # Fedora
 alias fedora-wake='wakeonlan -i 192.168.219.255 d8:5e:d3:5b:a0:f9'
-alias fedora-off='ssh kwon@fedora "sudo /usr/sbin/poweroff"'
+alias fedora-off='ssh kwon@home-desktop "sudo /usr/sbin/poweroff"'
 
 # KRISS VPN
 alias vpn-on='/Users/kwon/MyDevel/mailhub/venv/bin/python /Users/kwon/MyDevel/mailhub/vpn_cli.py on'
