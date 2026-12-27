@@ -283,6 +283,8 @@ ssh-color-reset() {
   return 0
 }
 ssh() {
+  # Tern: 이 함수가 Tern의 ssh 연동을 덮어쓰므로 tern ssh로 넘겨 원격에 terminfo(xterm-kitty)를 복사하게 한다
+  [[ $TERM_PROGRAM == tern ]] && { tern ssh "$@"; return; }
   local t
   if [[ $TERM_PROGRAM != (iTerm.app|ghostty) || ! -t 1 ]] || ! t=$(_ssh_group "$(_ssh_hostname "$@")"); then
     command ssh "$@"; return
