@@ -1,6 +1,5 @@
 tap "homebrew/bundle"
 tap "homebrew/services"
-tap "manaflow-ai/cmux"
 # Cross-platform make
 brew "cmake"
 # General-purpose data compression with high compression ratio
@@ -71,8 +70,6 @@ brew "yarn"
 brew "yt-dlp"
 # General-purpose lossless data-compression library
 brew "zlib"
-# Ghostty-based terminal with vertical tabs and notifications for AI coding agents
-cask "cmux"
 # Universal database tool and SQL client
 cask "dbeaver-community"
 # App to build and share containerised applications and microservices

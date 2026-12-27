@@ -236,12 +236,11 @@ dsync() {
 }
 [ -f ~/.config/typesafe/.env ] && { set -a; source ~/.config/typesafe/.env; set +a; }
 
-# ssh 접속 중 iTerm2/cmux(Ghostty) 색을 서버 그룹별로 바꾸고, 종료 시 원래 색으로 복원.
+# ssh 접속 중 iTerm2/Ghostty 색을 서버 그룹별로 바꾸고, 종료 시 원래 색으로 복원.
 #   공개 서버(kwonlab/hostinger) Nord · 연구실(192.168.x) TokyoNight Storm · Tailscale 기기 Rosé Pine
 #   · 폰 Gruvbox Dark · 그 외 Kanagawa Dragon (전체 테마: 배경·글자·커서·16색)
-# 색이 남아 있으면 ssh-color-reset (cmux 사이드바 색까지 지우려면 ssh-color-reset --workspace)
-# cmux 원격 tmux 미러링은 tmux-mirror <host> 로 — 같은 테마를 원격 tmux 패널에 적용
-_ssh_group() {  # $1=실제 hostname → "테마 이름|탭·사이드바 색 hex", 색을 안 바꿀 호스트면 실패
+# 색이 남아 있으면 ssh-color-reset
+_ssh_group() {  # $1=실제 hostname → "테마 이름|탭 색 hex", 색을 안 바꿀 호스트면 실패
   case $1 in
     72.62.71.189)        echo 'Nord|bf616a' ;;
     100.121.0.5)         echo 'Gruvbox Dark|fe8019' ;;
@@ -252,8 +251,8 @@ _ssh_group() {  # $1=실제 hostname → "테마 이름|탭·사이드바 색 he
   esac
 }
 _ssh_hostname() { command ssh -G "$@" 2>/dev/null | awk '/^hostname /{print $2; exit}'; }
-_theme_seq() {  # $1=cmux 번들 테마 이름 → 배경·글자·커서·16색을 바꾸는 OSC 시퀀스
-  local f=/Applications/cmux.app/Contents/Resources/ghostty/themes/$1 k _ v
+_theme_seq() {  # $1=~/.config/ssh-themes 의 테마 이름 → 배경·글자·커서·16색을 바꾸는 OSC 시퀀스
+  local f=$HOME/.config/ssh-themes/$1 k _ v
   [[ -r $f ]] || return 1
   while read -r k _ v; do
     case $k in
@@ -264,22 +263,16 @@ _theme_seq() {  # $1=cmux 번들 테마 이름 → 배경·글자·커서·16색
     esac
   done < $f
 }
-_ssh_theme() {  # $1=테마 이름, $2=iTerm2 탭·cmux 사이드바 색 hex
-  local h=$2 bg
+_ssh_theme() {  # $1=테마 이름, $2=iTerm2 탭 색 hex
+  local h=$2
   _theme_seq "$1" > /dev/tty || return 1
-  # cmux는 패널의 첫 OSC 11 배경을 그리지 않는다(manaflow-ai/cmux#7242, #7509). 같은 색을 다시 보내면
-  # 변화 없음으로 무시하므로, 잠시 뒤 한 단계 다른 색 → 진짜 색 순서로 다시 보내 실제 변경을 일으킨다
-  bg=$(awk '$1=="background"{print substr($3,2)}' "/Applications/cmux.app/Contents/Resources/ghostty/themes/$1")
-  { sleep 0.3; printf '\e]11;#%06x\a\e]11;#%s\a' $((16#$bg ^ 1)) $bg > /dev/tty } &!
   [[ $TERM_PROGRAM == iTerm.app ]] && printf '\e]6;1;bg;red;brightness;%s\a\e]6;1;bg;green;brightness;%s\a\e]6;1;bg;blue;brightness;%s\a' \
     $((16#${h:0:2})) $((16#${h:2:2})) $((16#${h:4:2})) > /dev/tty
-  # cmux 일부 패널은 OSC 11 배경을 화면에 안 그리는 버그가 있어(manaflow-ai/cmux#8870) 사이드바 워크스페이스 색도 함께 표시
-  [[ -n $CMUX_WORKSPACE_ID ]] && cmux workspace-action --action set-color --color "#$h" &>/dev/null
+  return 0
 }
 ssh-color-reset() {
   printf '\e]111\a\e]110\a\e]112\a\e]104\a' > /dev/tty
   [[ $TERM_PROGRAM == iTerm.app ]] && printf '\e]6;1;bg;*;default\a' > /dev/tty
-  [[ -n $CMUX_WORKSPACE_ID && $1 == --workspace ]] && cmux workspace-action --action clear-color &>/dev/null
   return 0
 }
 ssh() {
@@ -292,38 +285,8 @@ ssh() {
   _ssh_theme "${t%|*}" "${t#*|}"
   command ssh "$@"
   local rc=$?
-  ssh-color-reset --workspace
+  ssh-color-reset
   return $rc
-}
-# tmux-mirror <host> [cmux ssh-tmux 옵션]: 원격 tmux 세션을 cmux 사이드바에 미러링하고 그룹 색으로 사이드바를 칠한다.
-#   패널 색(OSC)은 칠하지 않는다 — 한 번도 안 보인 미러 패널에 색을 보내면 cmux가 그 패널을 영영 안 그려서(빈 화면).
-#   ssh-tmux가 끝난 뒤에도 미러 워크스페이스 이름(= 원격 세션 이름)이 늦게 붙으므로 몇 초 동안 다시 찾는다.
-tmux-mirror() {
-  [[ -z $1 ]] && { echo "사용법: tmux-mirror <host> [cmux ssh-tmux 옵션]" >&2; return 1; }
-  local dest=$1 t sessions s w i
-  local -a left
-  CMUX_QUIET=1 command cmux ssh-tmux "$@" || return
-  t=$(_ssh_group "$(_ssh_hostname "$dest")") || return 0
-  sessions=$(command ssh -o BatchMode=yes "$dest" 'tmux list-sessions -F "#{session_name}"') || return 0
-  left=(${(f)sessions})
-  for i in {1..20}; do
-    for s in $left; do
-      w=$(CMUX_QUIET=1 cmux workspace list 2>/dev/null | awk -v s="$s" '{r=$1=="*"?$2:$1; sub(/^[* ]*workspace:[0-9]+  /,""); sub(/  \[selected\]$/,""); if ($0==s) {print r; exit}}')
-      [[ -n $w ]] && cmux workspace-action --workspace $w --action set-color --color "#${t#*|}" &>/dev/null && left=(${left:#$s})
-    done
-    (( $#left )) || break
-    sleep 0.5
-  done
-  (( $#left )) && echo "tmux-mirror: 사이드바 색을 못 칠한 세션: $left" >&2
-  return 0
-}
-# `cmux ssh-tmux <host> …` 를 그대로 쳐도 사이드바 색이 칠해지게 tmux-mirror로 보낸다 (그 밖의 cmux 명령은 그대로)
-cmux() {
-  if [[ $1 == ssh-tmux && -n $2 && $2 != -* ]]; then
-    shift; tmux-mirror "$@"
-  else
-    command cmux "$@"
-  fi
 }
 
 # moai 새 설치본(~/.moai/path)이 있는 컴퓨터에서만 PATH 앞에 추가
